@@ -1,0 +1,22 @@
+# Binarios compilados
+dsp/fm_cvbs
+dsp/gen_test
+dsp/fm_cvbs.arm
+dsp/*.o
+
+# Salidas de pruebas y ejecución
+dsp/test_out/
+logs/
+
+# Datos del dispositivo: NUNCA subir (backups de particiones, volcados del sistema)
+backups/
+recon/
+*.img
+*.tgz
+*.iq
+*.f32
+*.pgm
+
+# Temporales del sistema
+*~
+.DS_Store
