@@ -43,7 +43,10 @@ scan_text() {  # scan_text <archivo> <contenido>
 
 while IFS= read -r -d '' f; do
     if file -b "$f" 2>/dev/null | grep -q ELF; then
-        scan_text "$f" "$(strings -n 6 "$f")"
+        # Equivale a `strings -n 6`, que no existe en Git Bash (si faltara, el binario pasaría sin revisar).
+        text="$(LC_ALL=C tr -c '[:print:]\t' '\n' < "$f" | LC_ALL=C grep -E '.{6,}')" \
+            || { echo "[ERROR] no se pudo leer el texto de $f"; exit 1; }
+        scan_text "$f" "$text"
     else
         scan_text "$f" "$(cat "$f")"
     fi

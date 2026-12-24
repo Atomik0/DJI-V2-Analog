@@ -1,141 +1,72 @@
-# Guía paso a paso: ¿se puede recibir analógico sin adaptador en mis Goggles V2?
+# Guía paso a paso
 
-Para ejecutar en casa, con las gafas delante. Sigue el orden. Cada paso dice qué esperar y cuándo
-parar. Nada de esto escribe en la memoria de las gafas: todo es lectura o se ejecuta en RAM.
+De unas Goggles V2 de serie a ver analógico. Las rutas son relativas a la raíz del repositorio.
+En Windows, ejecuta los `.sh` en Git Bash.
 
----
+## 1. Preparar el PC
 
-## PASO 0 — Preparar el PC (10 min, sin gafas)
+- `adb` (Android platform-tools) y Android NDK r29 para compilar el receptor.
+- Para las pruebas de `dsp/`: `gcc`, `make` y `python3` (Linux o WSL).
+
+## 2. Root
+
+1. Las gafas necesitan root de WTFOS: https://fpv.wtf (Chrome o Edge, cable USB de datos).
+2. **No te fíes solo de la versión del menú:** el modo DIY y el modo DJI FPV tienen firmwares distintos.
+3. Si la web no deja rootear, puede que haga falta volver a 01.00.0606. En la unidad de estas pruebas, que
+   mostraba 01.07.00.00, se consiguió con la herramienta *butter* de la comunidad. Escribe firmware:
+   es la única parte con riesgo serio. Usa alimentación estable y no desconectes el cable.
+4. Cierra la pestaña de fpv.wtf al acabar, porque retiene el USB, y comprueba:
 
 ```bash
-sudo apt update && sudo apt install -y adb gcc make python3
-cd "/home/vhuerta/Escritorio/DJI v2/dsp" && make && ./test.sh
+adb shell id
 ```
-Esperado: las 3 pruebas dicen `PASA`. Confirma que el decodificador funciona antes de tocar nada.
+Debe decir `uid=0(root)`.
 
----
-
-## PASO 1 — Revisar el firmware ANTES de rootear (evita bloquear el equipo)
-
-En las gafas: menú → ajustes → versión de firmware. Apúntala.
-- Si el modo DIY está en **01.00.06.07 o superior**, el root por WTFOS puede estar bloqueado y no se
-  puede bajar de versión. En ese caso, para y dime la versión antes de seguir.
-- Si es anterior, puedes rootear. **No actualices** el modo DIY para "ponerte al día": perderías el root.
-
----
-
-## PASO 2 — Rootear con WTFOS
-
-1. Conecta las gafas al PC por USB-C.
-2. En el PC abre Chrome/Edge y ve a **https://fpv.wtf**.
-3. Sigue el asistente de la web (detecta las gafas y aplica el root). Es el método oficial de la
-   comunidad, por el navegador.
-4. Al terminar, comprueba desde el PC:
-```bash
-adb devices        # debe listar 1 dispositivo como "device"
-adb shell id       # debe decir uid=0(root)
-```
-Si `adb devices` pide autorizar, acepta en las gafas. Si `id` no dice uid=0, el root no quedó bien.
-
----
-
-## PASO 3 — Comprobaciones previas (solo lectura)
+## 3. Comprobación y copia de seguridad
 
 ```bash
-cd "/home/vhuerta/Escritorio/DJI v2"
 scripts/00_preflight.sh
 ```
-Esperado: reconoce el dispositivo, confirma root y encuentra un directorio en RAM (tmpfs).
-Si dice que el modelo no es `gl170`, cópiame la línea exacta antes de continuar.
-
----
-
-## PASO 4 — Copia de seguridad COMPLETA (imprescindible)
-
 ```bash
 scripts/01_backup.sh
 ```
-Esperado: copia todas las particiones a `backups/<fecha>/` y verifica cada una por hash. Al final:
-`Backup completo y verificado`. Tarda según el tamaño.
+Debe terminar en `Backup completo y verificado`. Guarda otra copia fuera del PC y no la publiques.
 
-> Cuando acabe, copia esa carpeta `backups/<fecha>/` a un disco externo o la nube. Es tu red de
-> seguridad: con ella y DJI Assistant 2 se puede recuperar el equipo.
-
-Sin un backup verificado, el paso de despliegue se niega a ejecutarse.
-
----
-
-## PASO 5 — Reconocimiento del hardware (solo lectura)
+## 4. Compilar y cargar
 
 ```bash
-scripts/02_recon.sh
+cd receptor && ANDROID_NDK_HOME=/ruta/android-ndk-r29 ./build.sh
 ```
-Esperado: crea `recon/<fecha>/` con volcados del sistema (dispositivos, módulos, dmesg, qué proceso
-abre qué nodo de `/dev`, etc.). No modifica nada.
+```powershell
+powershell -ExecutionPolicy Bypass -File receptor\iniciar-analogico.ps1
+```
 
----
+Ya puedes quitar el USB. Mantén Atrás 3 segundos para entrar en analógico y púlsalo dos veces para salir.
+Si no conoces el canal del dron: Centro → Buscar canal.
 
-## PASO 6 — Primer veredicto automático
+## 5. Medir
 
 ```bash
-scripts/05_analyze_recon.sh
+receptor/pruebas/medir.sh R8
 ```
-Lee el recon y da un veredicto (0 a 3 puntos):
-- **POCO PROBABLE (0)** → la radio seguramente entrega solo vídeo decodificado. No hay vía por
-  software. Fin del experimento; la opción real es AV-in + módulo.
-- **INCIERTO (1)** → falta evidencia; lo revisamos juntos a mano.
-- **PLAUSIBLE (2-3)** → hay indicios de una ruta hacia muestras crudas. Merece la pena seguir.
 
-**Aquí es donde me mandas los resultados** (ver PASO 7).
+Durante la prueba la pantalla se apaga y vuelve: es la interfaz de DJI cerrándose y abriéndose.
 
----
-
-## PASO 7 — Enviarme los datos para el veredicto firme
-
-Comprime y mándame la carpeta del recon (no lleva datos personales, son volcados del sistema):
-```bash
-cd "/home/vhuerta/Escritorio/DJI v2"
-tar czf recon.tgz recon/
-```
-Súbeme `recon.tgz` (o pega el texto de `recon/<fecha>/PISTAS_radio.txt` y `open_devs.txt`).
-Con eso reviso a mano los nodos de radio y te digo si vamos a la Fase B o paramos.
-
----
-
-## PASO 8 — Probar la cadena de despliegue SIN riesgo (opcional, recomendado)
-
-Antes de nada serio, prueba que el "flasheo en RAM" funciona con el payload inofensivo:
-```bash
-scripts/03_deploy.sh payload-ejemplo               # solo simula, no toca nada
-scripts/03_deploy.sh payload-ejemplo --apply --timeout 20
-```
-Esperado: copia el ejemplo a RAM, lo ejecuta, trae un log a `logs/` y hace rollback solo.
-Así confirmas que todo el mecanismo va bien antes de usar un payload real.
-
----
-
-## PASO 9 — Dejar las gafas como estaban
-
-```bash
-scripts/04_rollback.sh --reboot
-```
-Borra cualquier cosa que quedara en RAM y reinicia. Como nunca escribimos en la memoria, las gafas
-vuelven a su estado original. El root de WTFOS sí permanece (es lo que querías).
-
----
-
-## Resumen de decisiones
-
-| Resultado del PASO 6 | Qué significa | Qué hacemos |
+| Dato | Qué significa | Referencia en R8 |
 |---|---|---|
-| POCO PROBABLE | La señal analógica se descarta dentro del chip | Parar. Usar AV-in + módulo receptor |
-| INCIERTO | Datos insuficientes | Revisar juntos el recon |
-| PLAUSIBLE | Hay un posible camino a I/Q | Fase B: medir el tráfico del nodo en RAM |
+| `mok` | líneas con sincronismo válido | 83–96 % |
+| `pushes` | presentaciones por segundo | 51–57 en Rápida |
+| `rendered=0` | no hay señal: transmisor apagado u otro canal | |
+| último número | interfaz de DJI restaurada | `1` |
 
 ## Si algo va mal
 
-- **adb no ve las gafas:** cable USB de datos (no solo carga), acepta la autorización en las gafas.
-- **Un servicio de vídeo se queda parado tras una prueba:** `scripts/04_rollback.sh --reboot`.
-- **Miedo a haber roto algo:** reinstala el firmware oficial con DJI Assistant 2 (serie FPV). Por eso
-  el backup del PASO 4 es obligatorio.
-- **Cualquier duda:** pásame la salida del comando y seguimos.
+- **El analógico ya no aparece:** las gafas se apagaron o se reiniciaron; repite la carga.
+- **adb no ve las gafas:** cierra fpv.wtf y usa un cable de datos.
+- **Pantalla en negro que no vuelve:** apaga y enciende las gafas. El receptor no deja nada guardado.
+- **Quitar todo de la RAM:** reinicia las gafas.
+
+## Investigar por tu cuenta
+
+`scripts/02_recon.sh` y `05_analyze_recon.sh` vuelcan y resumen el sistema en solo lectura.
+`scripts/03_deploy.sh payload-ejemplo` simula un despliegue; con `--apply --timeout 20` lo ejecuta en RAM.

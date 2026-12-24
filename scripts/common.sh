@@ -4,10 +4,19 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BACKUP_DIR="$ROOT_DIR/backups"
-ADB="${ADB:-adb}"
-# Codename de las DJI FPV Goggles V2. Añade otros separados por espacio si tu unidad reporta otro.
-ALLOWED_DEVICES="${ALLOWED_DEVICES:-gl170}"
+BACKUP_DIR="${BACKUP_DIR:-$ROOT_DIR/backups}"
+# Git Bash (Windows) convierte rutas como /tmp en rutas de Windows antes de pasarlas a adb.
+# Lo desactivamos: las rutas remotas deben llegar intactas. Las locales pasan por host_path.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+if [[ -z "${ADB:-}" ]]; then
+    ADB=adb
+    if ! command -v adb >/dev/null 2>&1 && [[ -x "$HOME/dji-tools/adb/platform-tools/adb.exe" ]]; then
+        ADB="$HOME/dji-tools/adb/platform-tools/adb.exe"
+    fi
+fi
+# Codenames de las DJI FPV Goggles V2: gl170 (firmware modo DJI FPV) y gp150 (firmware modo DIY,
+# p. ej. gp150_01.00.0606). El sistema con la 0606 se identifica como pigeon_wm170_gls. Añade otros separados por espacio si tu unidad reporta otro.
+ALLOWED_DEVICES="${ALLOWED_DEVICES:-gl170 gp150 pigeon_wm170_gls}"
 # Nombre del directorio de trabajo en RAM dentro de las gafas.
 REMOTE_NAME="analog-rx"
 
@@ -22,11 +31,14 @@ confirm() {
     [[ "$answer" == "SI" ]] || die "Cancelado por el usuario."
 }
 
+# Ruta local en el formato que entiende adb (en Git Bash, ruta de Windows).
+host_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
+
 # Shell remota sin los \r que añade adb.
 dsh() { "$ADB" shell "$@" | tr -d '\r'; }
 
 require_adb() {
-    command -v "$ADB" >/dev/null 2>&1 || die "No se encontró adb. Instálalo: sudo apt install adb"
+    command -v "$ADB" >/dev/null 2>&1 || die "No se encontró adb. Instálalo (Linux: sudo apt install adb; Windows: platform-tools de Google) o define ADB=ruta"
 }
 
 require_one_device() {
@@ -36,7 +48,7 @@ require_one_device() {
 }
 
 require_root() {
-    [[ "$(dsh id -u)" == "0" ]] || die "adb no tiene root. Aplica root con WTFOS (https://fpv.wtf) primero."
+    [[ "$(dsh id)" == "uid=0"* ]] || die "adb no tiene root. Aplica root con WTFOS (https://fpv.wtf) primero."
 }
 
 device_codename() {

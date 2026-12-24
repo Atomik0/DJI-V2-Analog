@@ -19,7 +19,7 @@ dmi="$(g 'dmi|pigeon|icc|modem|sdr' dev_tree.txt)"
 if [[ -n "$dmi" ]]; then echo "$dmi" | sed 's/^/   /'; else echo "   (ninguno visible: mala señal para capturar I/Q por aquí)"; fi
 
 echo; echo "--- 2. ¿El núcleo Linux puede mapear memoria compartida con la radio? (/dev/mem)"
-if g 'mem' dev_tree.txt | grep -q '/dev/mem\|kmem\|mem '; then
+if g 'mem' dev_tree.txt | grep -q -E '[[:space:]]k?mem$'; then
     echo "   /dev/mem presente: el camino de memoria compartida existe (lo usa el propio software DJI)."
     score=$((score+1))
 else
@@ -31,12 +31,12 @@ g 'dmi|modem|sdr|pigeon' open_devs.txt | sed 's/^/   /' | head -n 20
 [[ -s open_devs.txt ]] || echo "   (open_devs.txt vacío)"
 
 echo; echo "--- 4. Modos de diagnóstico / calibración / captura cruda en el log de arranque"
-hits="$(g 'raw|iq|i/q|adc|calib|diag|rssi|sample|capture|sniff|spectrum' dmesg.txt | head -n 25)"
+hits="$(g 'raw[_ -]?iq|\biq[_ -]?(dump|ring|data|capture|sample)|i/q|(sample|adc|rf)[_ -]?(dump|capture)|sniffer|spectrum' dmesg.txt | head -n 25)"
 if [[ -n "$hits" ]]; then echo "$hits" | sed 's/^/   /'; score=$((score+1)); else echo "   (sin palabras clave de captura cruda; no concluyente)"; fi
 
 echo; echo "--- 5. Firmware que el SoC carga hacia la radio al arrancar (¿se podría sustituir solo en RAM?)"
 fw="$(g 'pigeon|modem|sdr|\.bin|firmware|request_firmware' dmesg.txt; cat firmware_dirs.txt 2>/dev/null)"
-if echo "$fw" | grep -qi -E 'firmware|\.bin'; then
+if echo "$fw" | grep -i -E 'firmware|\.bin' | grep -qi -E 'pigeon|modem|sdr|ceva|dsp'; then
     echo "$fw" | grep -i -E 'firmware|\.bin' | sed 's/^/   /' | head -n 15
     echo "   -> Si el firmware de radio se carga desde un archivo al arrancar, en teoría se podría"
     echo "      probar una versión modificada SOLO en RAM (reversible reiniciando). Por confirmar."

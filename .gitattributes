@@ -1,0 +1,4 @@
+# Los scripts deben tener saltos de línea LF también en Windows: con CRLF, bash falla.
+*.sh     text eol=lf
+*.c      text eol=lf
+Makefile text eol=lf

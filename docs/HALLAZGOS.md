@@ -1,0 +1,80 @@
+# Hallazgos
+
+Este repositorio empezó con una pregunta: ¿entrega el chip de radio muestras I/Q crudas a Linux?
+**Sí.** Aquí se separa lo medido en estas gafas (firmware 01.00.0606), lo tomado del
+[proyecto de origen](../receptor/ORIGEN.md) y lo que no se sabe.
+
+## 1. Cómo llega la señal
+
+1. El modo Watch de la radio (`dji_mb_ctrl`, comando `0x09/0x41`) sintoniza en recepción a 20 MHz.
+2. La radio deja las muestras (30,72 Msps, usadas a 15,36) en un anillo de 3 bloques de 1 ms.
+   Hay uno por antena: `0xFAD76780` y `0xFADD0780`.
+3. El receptor lo lee con `/dev/mem` en solo lectura, demodula FM, engancha sincronismos, decodifica
+   color y dibuja en la pantalla.
+
+Rango sintonizable: 5270–5924 MHz. La banda oficial de DJI (5725–5850) no limita la recepción.
+
+## 2. Los dos límites
+
+**La radio hace pausas** de 3–4 ms cada ~20 ms. Lo emitido en ese rato se pierde. El proyecto de origen
+revisó los comandos de recepción de serie y no encontró ninguno que lo evite.
+
+**Hay un solo núcleo** (Cortex-A7, ~1,2 GHz). Una línea de vídeo dura 63,5 µs y procesarla cuesta más:
+
+| Etapa, por línea | Coste medido en directo |
+|---|---|
+| Copiar del anillo (memoria sin caché) | 59–71 µs |
+| Demodular FM | 24–30 µs |
+| Medir sincronismo | 2–5 µs |
+| Decodificar imagen | 31–35 µs |
+| Decodificar imagen y dibujarla (Rápida) | 75–86 µs |
+
+Por eso se dibuja solo una parte de las líneas, y el resto conserva lo anterior.
+
+## 3. Por qué se veía lento y qué cambió
+
+El modo original compone el cuadro completo cada dos campos. Eso bloqueaba el núcleo **~15 ms de media
+(hasta 38)**, y las líneas que llegaban mientras tanto se perdían.
+
+En "Rápida" no hay cuadro que esperar: cada línea se dibuja al decodificarse y se presenta en cada campo.
+Además:
+- cada campo refresca filas alternas, y las más atrasadas tienen prioridad;
+- con movimiento, una fila perdida entre dos nuevas se rellena con su media;
+- un destello de una sola fila se descarta si no coincide ni con su pasado ni con su vecina.
+
+Medido en R8, 5 s por prueba, con la escena en movimiento y no idéntica entre pruebas:
+
+| | Nítida (3 pruebas) | Rápida (7 pruebas) |
+|---|---|---|
+| Presentaciones por segundo | 25,5–25,8 | 51,0–56,6 |
+| Líneas decodificadas en 5 s | 8.072–10.524 | 8.833–14.624 |
+| Líneas válidas | 89,1–91,9 % | 82,7–95,9 % |
+
+Más presentaciones no equivale a imagen completa: en el último campo de las cinco primeras pruebas se habían
+renovado, en "Rápida", solo 55–80 filas de 240, y la fila más antigua tenía entre 7 y 53 campos (0,1–0,9 s).
+**Ese es el motivo de no recomendarlo para pilotar.**
+
+## 4. Correcciones de imagen
+
+- **Texto ilegible.** Lo causaban el filtro de rayas y un temblor vertical de 4 líneas. Se corrigió con un
+  ancla vertical NTSC exacta (anchura de los pulsos de sincronismo vertical) y filtros que respetan
+  lo que se repite.
+- **Saltos de nivel.** Tras cada pausa la frecuencia salta hasta ~1 MHz. Se sigue con un nivel rápido por
+  línea y otro lento.
+- **Blancos invertidos.** El blanco puro se sale del rango de ±7,68 MHz y "da la vuelta"; se detecta y
+  se recupera. La sintonía óptima está 3 MHz por debajo del canal.
+- **Líneas partidas** por una pausa y **sincronismos falsos**: se rechazan.
+- **PAL/NTSC** se distingue por la duración de línea: 983,04 y 976,21 muestras.
+- **Descartado:** el pre-énfasis del transmisor como causa del texto borroso. El pulso de sincronismo
+  sale plano.
+
+## 5. Qué queda por mejorar
+
+| Vía | Qué daría | Por qué no está |
+|---|---|---|
+| Módulo de kernel de solo lectura con caché | bajar la copia de ~60 a ~2 µs por línea (dato del proyecto de origen). Es la mejora con más recorrido | [escrito y comprobado en el PC](../receptor/modulo/), falta cargarlo en las gafas; si fallara, podría colgarlas hasta reiniciar |
+| Enviar las muestras por USB | decodificar en un PC o teléfono | requiere llevar otro equipo |
+| Copia por DMA (`-shadow`) | copia barata | escribe registros del chip: desactivada |
+
+Ninguna elimina las pausas de la radio. Tampoco se ha comprobado una cámara PAL real, el alcance, ni los
+códigos de los botones izquierda (205) y derecha (208).

@@ -20,3 +20,10 @@ recon/
 # Temporales del sistema
 *~
 .DS_Store
+
+# Receptor: binario compilado y capturas (pueden mostrar a personas)
+receptor/sdr_analog_live
+receptor/pruebas/*.log
+*.ppm
+receptor/modulo/*.ko
+kallsyms.txt

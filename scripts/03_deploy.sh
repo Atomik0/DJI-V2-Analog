@@ -57,7 +57,7 @@ fi
 confirm "Se copiará y ejecutará el payload en RAM de las gafas."
 
 dsh "rm -rf '$remote' && mkdir -p '$remote'"
-"$ADB" push "$payload/." "$remote/" >/dev/null
+"$ADB" push "$(host_path "$payload")/." "$remote/" >/dev/null
 dsh "chmod -R 755 '$remote'"
 
 # Ejecuta en segundo plano y guarda el PID para el rollback.
@@ -74,7 +74,7 @@ trap - INT TERM
 
 mkdir -p "$ROOT_DIR/logs"
 logfile="$ROOT_DIR/logs/run-$(date +%Y%m%d-%H%M%S).txt"
-"$ADB" pull "$remote/log.txt" "$logfile" >/dev/null 2>&1 || true
+"$ADB" pull "$remote/log.txt" "$(host_path "$logfile")" >/dev/null 2>&1 || true
 log "Log guardado en $logfile"
 
 "$ROOT_DIR/scripts/04_rollback.sh"

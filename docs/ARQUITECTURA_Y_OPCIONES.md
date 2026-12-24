@@ -1,7 +1,8 @@
 # DJI FPV Goggles V2: arquitectura, límites y opciones de ampliación
 
 Revisión basada en especificaciones oficiales, reseñas y documentación pública de la comunidad
-(diciembre 2026). Las fuentes están al final. Donde las fuentes no coinciden, se indica.
+(diciembre 2026), corregida con mediciones propias. Las fuentes están al final. Lo demostrado en el
+equipo está en [HALLAZGOS.md](HALLAZGOS.md).
 
 ## 1. Arquitectura del hardware
 
@@ -53,11 +54,11 @@ Puntos clave:
 
 ## 3. Límites conocidos (y por qué)
 
-1. **Sin recepción analógica nativa.** La radio del P1 está hecha para el enlace OFDM digital de DJI.
-   Nadie ha demostrado públicamente recibir analógico con la radio interna de las V2. En las
-   Goggles 3 sí se ha conseguido, pero es otro chip y otra generación.
-2. **Banda de 5.8 GHz recortada.** Las V2 cubren 5.725–5.850 GHz. Muchos canales analógicos
-   (Raceband, bandas bajas, 5.9 GHz) quedan fuera de ese rango aunque la radio se pudiera reutilizar.
+1. **Sin recepción analógica de serie, pero posible por software.** La radio del P1 está hecha para el
+   enlace digital de DJI, con pausas de 3–4 ms cada ~20 ms. El [receptor](../receptor/) de este
+   repositorio recibe analógico con ella, con las limitaciones que eso impone.
+2. **La banda oficial no limita la recepción.** DJI declara 5.725–5.850 GHz, pero en recepción la radio
+   sintoniza 5.270–5.924 GHz: 47 de los 48 canales analógicos habituales.
 3. **Techo de 810p.** El P1 y las pantallas limitan a 810p incluso con O3 (no hay 1080p ni 4:3 con V2).
 4. **Sin HDMI.** Para mostrar el vídeo a otras personas solo está la salida USB-C al móvil.
 5. **Sin compatibilidad con O4 ni Avata 2.** Necesitan Goggles 3, Goggles N3 o Goggles 2/Integra.
@@ -78,7 +79,7 @@ Puntos clave:
 ## 5. Ampliar el equipo con módulos externos (vía documentada)
 
 ### Analógico 5.8 GHz: adaptador de bahía + módulo receptor
-Es la única forma probada de ver analógico en las V2. Un adaptador sujeta un **módulo receptor
+Es la opción recomendada para volar en analógico con las V2. Un adaptador sujeta un **módulo receptor
 estándar de bahía tipo Fatshark** y lleva su vídeo al **AV-in**:
 
 - **BDI Digidapter V2** (frontal): con interruptor, admite hasta 6S, buen cableado. Es el más
@@ -106,8 +107,9 @@ y la imagen limitada a la calidad de vídeo compuesto.
 ## 6. Recomendaciones de seguridad
 
 1. **Antes de actualizar, mira qué firmware instala cada modo.** En las V2, la versión
-   **01.00.06.07 del modo DIY bloquea el root, no permite volver a una versión anterior** y no
-   permite instalar WTFOS.
+   **01.00.06.07 del modo DIY bloquea el root** de WTFOS. Las fuentes dicen que no se puede volver
+   atrás; en la unidad de estas pruebas, que mostraba 01.07.00.00, sí se pudo volver a 01.00.0606 con
+   *butter*. No está garantizado en otras.
 2. **Si quieres O3 y conservar el root:** aplica el root primero. Después actualiza solo el modo
    DJI FPV (a la versión que pida el O3) y deja el modo DIY como está.
 3. **Recuperación:** DJI Assistant 2 (serie FPV) permite reinstalar el firmware oficial.
@@ -118,8 +120,8 @@ y la imagen limitada a la calidad de vídeo compuesto.
 
 | Objetivo | Viable | Cómo |
 |---|---|---|
-| Ver analógico 5.8 GHz | Sí | adaptador + módulo receptor por AV-in |
-| Analógico con la radio interna | No (hoy) | sin precedente en V2; banda además recortada |
+| Volar en analógico 5.8 GHz | Sí | adaptador + módulo receptor por AV-in |
+| Analógico con la radio interna | Sí, con límites | [receptor](../receptor/): banco y espectador, no para pilotar |
 | Volar O3 | Sí, a 810p | firmware del modo DJI FPV |
 | Volar O4 / Avata 2 | No | otras gafas |
 | OSD completo en DJI | Sí | WTFOS + msp-osd |

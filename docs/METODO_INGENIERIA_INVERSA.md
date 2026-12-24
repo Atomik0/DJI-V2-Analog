@@ -1,8 +1,17 @@
 # Método de ingeniería inversa para la ruta I/Q en las Goggles V2
 
+> **Resuelto: hay ruta I/Q y el receptor funciona.** Este documento conserva el método y el árbol de
+> decisión, útiles para otros equipos. El resultado está en [HALLAZGOS.md](HALLAZGOS.md).
+>
+> | Fase | Cómo acabó |
+> |---|---|
+> | A. Reconocimiento | la radio comparte memoria con Linux |
+> | B. Datos | muestras I/Q crudas en un anillo de memoria, no en un nodo `/dev/dmi` |
+> | C. Modo de volcado | lo documentó el proyecto de origen: modo Watch, comando `0x09/0x41` |
+> | D. Prototipo | [`receptor/`](../receptor/), en RAM y probado en directo |
+
 Objetivo: decidir, **con datos del propio dispositivo**, si se puede recibir vídeo analógico 5.8 GHz
-sin adaptador, reutilizando la radio interna. Este documento es el plan; se ejecuta cuando tengas
-las gafas rooteadas delante.
+sin adaptador, reutilizando la radio interna.
 
 > Legítimo porque es tu propio equipo y el fin es interoperabilidad (ver una señal de vídeo).
 > No intentamos romper el cifrado (TrustZone/CryptoCell) ni distribuir firmware de DJI.
@@ -77,17 +86,3 @@ Fase A recon
                         ▼
                    Fase D daemon de captura en RAM → fm_cvbs → pantalla
 ```
-
-## Expectativa honesta
-
-En las Goggles 3 (otro chip) esto se logró en 2026. En las V2 **no hay precedente público**, y hay
-una pega extra: su banda de 5.8 GHz solo cubre 5.725–5.850 GHz, así que aunque la ruta I/Q existiera,
-muchos canales analógicos quedarían fuera. Lo más probable es que paremos en la Fase A o B. Aun así,
-el recon es barato y reversible, y nos da una respuesta de verdad en vez de una suposición.
-
-## Qué necesito de ti para el veredicto
-
-1. Rootear con WTFOS (revisando antes el firmware, ver aviso en `docs/ARQUITECTURA_Y_OPCIONES.md`).
-2. `scripts/00_preflight.sh && scripts/01_backup.sh && scripts/02_recon.sh`
-3. Pásame la carpeta `recon/<fecha>/`. Corro `05_analyze_recon.sh`, lo reviso a mano y te doy el
-   veredicto con los datos concretos.
