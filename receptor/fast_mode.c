@@ -2108,7 +2108,13 @@ static void run_fast(disp_ctx_t *dc, const uint8_t *ring, const volatile uint32_
                         // field, let overdue rows jump in, and drop optional work when late.
                         int age = fid - g_row_fid[row];
                         int64_t left = tk.have_ref ? tk.t_ref + (ws / DECIM_SAMPLES + 3) * 1000 - now_us64() : 3000;
-                        if (age < 2 || (age < 4 && (row & 1) != (fid & 1)) || (left < 700 && age < 6)) act = A_SKIP;
+                        if (g_kmod_ring) {
+                            // Cached ring: a line costs half as much. A slot is readable for ~2 ms,
+                            // so the time left says how far behind we are: with room to spare take
+                            // every row, otherwise fall back to the most overdue ones.
+                            int need = left > 1200 ? 1 : left > 800 ? 2 : left > 400 ? 3 : 6;
+                            if (age < need) act = A_SKIP;
+                        } else if (age < 2 || (age < 4 && (row & 1) != (fid & 1)) || (left < 700 && age < 6)) act = A_SKIP;
                     } else if (g_prog288 && !g_small_win && !g_steady && g_budget == 0) {
                         // Clean even/odd alternating 288p: every row refreshes every 40 ms with zero V-blank stall.
                         if ((row & 1) != (fid & 1)) act = A_SKIP;

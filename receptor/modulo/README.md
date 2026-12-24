@@ -1,10 +1,17 @@
 # Módulo `sdrring` (opcional)
 
 Da al receptor una vista **con caché** de las muestras de radio. Copiarlas sin caché cuesta 59–71 µs
-por línea de vídeo, casi todo el tiempo disponible; el proyecto de origen midió unos 2 µs con caché.
+por línea de vídeo, casi todo el tiempo disponible; con este módulo cuesta 1–2 µs.
 
-> **Estado: compilado y comprobado en el PC. Todavía no se ha cargado en unas gafas.**
-> La mejora de arriba es del proyecto de origen, no una medición de este módulo.
+> **Estado: probado en unas gafas** (01.00.0606), con las dos antenas, en pruebas de 5 s. Cargar, medir,
+> retirar y volver a cargar no dejó errores en el registro del kernel. Falta probarlo durante horas.
+
+| R8, respuesta "Rápida", misma sesión | Sin módulo | Con módulo |
+|---|---|---|
+| Copiar una línea | 66–68 µs | 1–2 µs |
+| Líneas dibujadas por segundo | 1.980–2.860 | **4.260–4.310** |
+
+Son 2 pruebas sin módulo y 3 con él, con la escena en movimiento.
 
 ## Qué hace y qué no
 

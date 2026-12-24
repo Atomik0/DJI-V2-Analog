@@ -18,7 +18,7 @@ Medido en unas Goggles V2 con firmware 01.00.0606, en interior y con el dron cer
 | Recepción en directo | R5 (5806 MHz) y R8 (5917 MHz), dos drones, cámaras NTSC, en color |
 | Actualizaciones de pantalla | **51–57 por segundo** en "Rápida"; unas 26 en "Nítida" (R8) |
 | Líneas válidas en R8 | 83–96 % de las medidas |
-| Líneas dibujadas en R8 | 1.800–2.900 por segundo, de las ~15.700 que emite la cámara |
+| Líneas dibujadas en R8 | 1.800–2.900 por segundo; **unas 4.300 con el [módulo opcional](receptor/modulo/)**. La cámara emite ~15.700 |
 | Canales | 47 de 48 (R, A, B, E, F y L); E8 (5945 MHz) queda fuera de la radio |
 | Vuelta a HD | la interfaz de DJI se restauró en todas las pruebas |
 
@@ -73,8 +73,8 @@ imagen en movimiento) y **Nítida** (espera a componer el cuadro entero; para im
 - Solo recepción: no se usa ningún comando de transmisión.
 - `/dev/mem` se abre en solo lectura. La opción `-shadow` del proyecto original, que escribe registros
   del chip, está desactivada.
-- El [módulo de kernel](receptor/modulo/) es opcional, solo lee y no se carga si no lo pides. Aún no se ha
-  probado en las gafas.
+- El [módulo de kernel](receptor/modulo/) es opcional, solo lee y no se carga si no lo pides (`-Modulo`).
+  Un fallo suyo podría colgar las gafas hasta apagarlas; en las pruebas no ha ocurrido.
 - Un vigilante restaura la interfaz de DJI si el receptor se cuelga o se cierra.
 - `scripts/01_backup.sh` copia y verifica las particiones; `03_deploy.sh` no trabaja sin esa copia y
   `safety_lint.sh` bloquea los payloads con órdenes persistentes.

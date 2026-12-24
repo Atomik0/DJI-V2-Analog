@@ -54,6 +54,15 @@ Más presentaciones no equivale a imagen completa: en el último campo de las ci
 renovado, en "Rápida", solo 55–80 filas de 240, y la fila más antigua tenía entre 7 y 53 campos (0,1–0,9 s).
 **Ese es el motivo de no recomendarlo para pilotar.**
 
+### Con el módulo de caché
+
+El [módulo opcional](../receptor/modulo/) baja la copia de 66–68 a 1–2 µs por línea. Con él, el receptor
+renueva todas las filas si va sobrado de tiempo y prioriza las más atrasadas si no. Resultado en R8:
+**4.260–4.310 líneas por segundo** (3 pruebas), frente a 1.980–2.860 sin módulo en la misma sesión. Es
+en torno al 27 % de lo que emite la cámara. La demodulación FM sube a ~41 µs porque asume la lectura.
+
+Las pausas de la radio siguen igual, así que la recomendación de no pilotar no cambia.
+
 ## 4. Correcciones de imagen
 
 - **Texto ilegible.** Lo causaban el filtro de rayas y un temblor vertical de 4 líneas. Se corrigió con un
@@ -72,7 +81,7 @@ renovado, en "Rápida", solo 55–80 filas de 240, y la fila más antigua tenía
 
 | Vía | Qué daría | Por qué no está |
 |---|---|---|
-| Módulo de kernel de solo lectura con caché | bajar la copia de ~60 a ~2 µs por línea (dato del proyecto de origen). Es la mejora con más recorrido | [escrito y comprobado en el PC](../receptor/modulo/), falta cargarlo en las gafas; si fallara, podría colgarlas hasta reiniciar |
+| Dibujar cada fila más barato | con el módulo, decodificar y dibujar (~83 µs) pasa a ser lo más caro | sin hacer |
 | Enviar las muestras por USB | decodificar en un PC o teléfono | requiere llevar otro equipo |
 | Copia por DMA (`-shadow`) | copia barata | escribe registros del chip: desactivada |
 
