@@ -23,7 +23,7 @@
 #define BAM_MHZ  4267                   // FM level per MHz of carrier offset
 
 enum { UI_VIEW, UI_MENU, UI_SCAN, UI_NOSIG, UI_TOAST };
-enum { M_SCAN, M_BAND, M_CHAN, M_FLUID, M_STD, M_COLOR, M_BRIGHT, M_CONTR, M_FINE, M_ANT, M_CLEAN, M_HD, M_N };
+enum { M_SCAN, M_BAND, M_CHAN, M_FLUID, M_STD, M_COLOR, M_BRIGHT, M_CONTR, M_FINE, M_ANT, M_CLEAN, M_RESET, M_HD, M_N };
 
 static int g_ui = 0;
 static volatile int g_ui_menu = 0, g_ui_sel = 0, g_ui_dirty = 1, g_ui_side_dirty = 1;
@@ -170,6 +170,13 @@ static void ui_key(int code) {
         else if (code == KEY_GOGGLES_CENTER) {       // the centre alone can do everything
             if (g_ui_sel == M_SCAN) { g_ui_menu = 0; g_ui_scan_abort = 0; g_ui_scan_req = 1; }
             else if (g_ui_sel == M_HD) g_quit = 1;
+            else if (g_ui_sel == M_RESET) {          // everything but the channel
+                g_ui_std = g_ui_bright = g_ui_contr = g_ui_fine = g_ui_ant = 0;
+                g_color_mode = g_ui_fluid = 1;
+                g_ui_menu = 0;
+                ui_apply_tuning();
+                ui_toast("Valores recomendados aplicados", 2000);
+            }
             else ui_change(g_ui_sel, 1, 1);
         }
     } else if (code == KEY_GOGGLES_CENTER) {
@@ -233,7 +240,7 @@ static int ui_mode(void) {
 static void ui_draw_menu(void) {
     static const char *const names[M_N] = {
         "Buscar canal", "Banda", "Canal", "Respuesta", "Norma de vídeo", "Imagen", "Brillo", "Contraste",
-        "Ajuste fino", "Antena", "Paneles laterales", "Volver a HD (DJI)" };
+        "Ajuste fino", "Antena", "Paneles laterales", "Valores recomendados", "Volver a HD (DJI)" };
     static const char *const stds[3] = { "Automática", "PAL", "NTSC" };
     static const char *const ants[3] = { "Automática", "1", "2" };
     cv_t c = ov_begin(600, 628, -1);
@@ -241,7 +248,7 @@ static void ui_draw_menu(void) {
     cv_rect(&c, 24, 56, 552, 2, C_LINE);
     for (int i = 0; i < M_N; i++) {
         char v[40] = "";
-        int y = 62 + i * 43, ch = g_chan_idx;
+        int y = 62 + i * 40, ch = g_chan_idx;
         if (i == M_BAND) snprintf(v, sizeof(v), "%c", CHANNELS[ch].name[0]);
         if (i == M_CHAN) snprintf(v, sizeof(v), "%s · %d MHz", CHANNELS[ch].name, CHANNELS[ch].freq_mhz);
         if (i == M_FLUID) snprintf(v, sizeof(v), "%s", g_ui_fluid ? "Rápida" : "Nítida");
@@ -253,12 +260,12 @@ static void ui_draw_menu(void) {
         if (i == M_ANT) snprintf(v, sizeof(v), "%s", ants[g_ui_ant]);
         if (i == M_CLEAN) snprintf(v, sizeof(v), "%s", g_ui_clean ? "Ocultos" : "Visibles");
         int sel = i == g_ui_sel;
-        if (sel) cv_rect(&c, 12, y, 576, 41, C_SEL);
-        cv_text(&c, &F28, 28, y + 3, names[i], C_TXT);
+        if (sel) cv_rect(&c, 12, y, 576, 39, C_SEL);
+        cv_text(&c, &F28, 28, y + 2, names[i], C_TXT);
         if (v[0]) {
             char b[56];
             snprintf(b, sizeof(b), sel ? "◀ %s ▶" : "%s", v);
-            cv_text(&c, &F28, 572 - cv_width(&F28, b), y + 3, b, sel ? C_TXT : C_DIM);
+            cv_text(&c, &F28, 572 - cv_width(&F28, b), y + 2, b, sel ? C_TXT : C_DIM);
         }
     }
     cv_center(&c, &F20, 588, "▲▼ mover   ·   ◀▶ o centro: cambiar   ·   Atrás: cerrar", C_DIM);
@@ -303,7 +310,10 @@ static void ui_side_begin(cv_t *c) {
     cv_rect(c, 0, 0, UI_SW, FB_H, 0xFF000000u);
 }
 static void ui_side_copy(uint32_t *fb, int x) {
-    for (int y = 0; y < FB_H; y++) memcpy(fb + (size_t)y * FB_W + x, g_side[y], UI_SW * 4);
+    uint8_t *b = (uint8_t *)fb;
+    for (int y = 0; y < FB_H; y++)
+        if (g_nv) nv_conv(b + (size_t)y * FB_W + x, y & 1 ? NULL : nv_uvrow(b, y) + x, g_side[y], UI_SW);
+        else memcpy(fb + (size_t)y * FB_W + x, g_side[y], UI_SW * 4);
 }
 
 static void ui_draw_sides(uint32_t *fb) {
@@ -326,7 +336,8 @@ static void ui_draw_sides(uint32_t *fb) {
         }
         if (g_ui_signal) snprintf(b, sizeof(b), "Calidad %d%%", q); else snprintf(b, sizeof(b), "Sin señal");
         cv_center(&c, &F20, 488, b, qc);
-        snprintf(b, sizeof(b), "Antena %d", g_ui_ant_now + 1);
+        if (g_div) strcpy(b, "Antenas 1+2");
+        else snprintf(b, sizeof(b), "Antena %d", g_ui_ant_now + 1);
         cv_center(&c, &F20, 540, b, C_DIM);
     }
     ui_side_copy(fb, 2);

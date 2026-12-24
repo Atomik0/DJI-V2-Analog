@@ -63,6 +63,27 @@ en torno al 27 % de lo que emite la cámara. La demodulación FM sube a ~41 µs 
 
 Las pausas de la radio siguen igual, así que la recomendación de no pilotar no cambia.
 
+### Saturación, dos antenas y NV12
+
+- **Causa principal de las franjas:** la ganancia automática de la radio salta por tramos y a veces satura el
+  conversor (muestras clavadas en ±4095). Con el dron a 1–2 m, hasta un tercio de las muestras de una línea.
+  Reconstruirlas por envolvente constante no redujo el ruido (427 líneas analizadas), así que se descartó.
+- **Las dos antenas se escriben a la vez** (desfase de 0–1 µs) y no siempre se saturan juntas. Con el módulo y la
+  antena en automática se elige la mejor en cada bloque de 1 ms. La segunda gana en pocos bloques (1–9 %).
+- **Líneas malas:** se juzgan por el ruido real de su sincronismo, no por su nivel. Así se aprovechan bloques muy
+  débiles que antes se tiraban y se rechazan otros fuertes pero ruidosos. Si ambas antenas están saturadas se
+  conserva el color anterior de la fila.
+- **NV12:** la pantalla lee este formato directamente y cada fila escribe 2,7 veces menos memoria. Decodificar y
+  dibujar una línea baja de ~89 a 64–70 µs. `-rgba` recupera el formato anterior.
+
+| R8, 5 s por prueba, alternando | Líneas por segundo |
+|---|---|
+| NV12 + dos antenas (3 pruebas) | 4.370–4.430 y una de 3.910 |
+| RGBA + dos antenas (1 prueba) | 3.650 |
+| Versión anterior (1 prueba) | 4.030, incluidas las líneas ruidosas que ahora se rechazan |
+
+La mejora principal es de limpieza, no de velocidad: sigue siendo en torno al 28 % de lo que emite la cámara.
+
 ## 4. Correcciones de imagen
 
 - **Texto ilegible.** Lo causaban el filtro de rayas y un temblor vertical de 4 líneas. Se corrigió con un
@@ -81,9 +102,9 @@ Las pausas de la radio siguen igual, así que la recomendación de no pilotar no
 
 | Vía | Qué daría | Por qué no está |
 |---|---|---|
-| Dibujar cada fila más barato | con el módulo, decodificar y dibujar (~83 µs) pasa a ser lo más caro | sin hacer |
 | Enviar las muestras por USB | decodificar en un PC o teléfono | requiere llevar otro equipo |
 | Copia por DMA (`-shadow`) | copia barata | escribe registros del chip: desactivada |
 
-Ninguna elimina las pausas de la radio. Tampoco se ha comprobado una cámara PAL real, el alcance, ni los
-códigos de los botones izquierda (205) y derecha (208).
+Ninguna elimina las pausas de la radio. Tampoco se ha comprobado una cámara PAL real ni el alcance.
+
+Códigos del joystick, confirmados pulsando: abajo 205, arriba 206, izquierda 207, derecha 208.

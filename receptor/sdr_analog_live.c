@@ -52,11 +52,12 @@
 #define VIEW_H           810
 
 #define KEY_GOGGLES_BACK   200
-#define KEY_GOGGLES_DOWN   206
-#define KEY_GOGGLES_UP     207
+// 5D joystick, checked on the goggles by pressing each direction in turn (twice).
+#define KEY_GOGGLES_DOWN   205
+#define KEY_GOGGLES_UP     206
 #define KEY_GOGGLES_CENTER 209
-#define KEY_GOGGLES_SIDE_A 205      // 5D joystick sideways
-#define KEY_GOGGLES_SIDE_B 208
+#define KEY_GOGGLES_SIDE_A 207      // left
+#define KEY_GOGGLES_SIDE_B 208      // right
 
 typedef struct {
     const char *name;
@@ -205,6 +206,8 @@ static int            g_kmod_chain = 0;
 static const char    *g_kmod_dev = "/dev/sdrring";
 static long           g_kmod_inv_cnt = 0;
 static long           g_kmod_direct = 0;
+static int            g_div = 0;            // pick the better antenna for every 1 ms slot (cached ring only)
+static long           g_div_n[2], g_div_sat = 0;
 static int      g_acq_thr_adj = 0;    // acquisition threshold. Live TinyWhoop test
                                      // (R8, 3 m, 25 mW, NTSC): 0 gave mok 60.2%/3192
                                      // lines/s vs -512 17.7%/253 in native+shadow.
@@ -523,6 +526,7 @@ static int wait_fresh_sub(const volatile uint32_t *r32, double timeout_ms, fresh
     }
 }
 
+#include "nv12.h"
 #include "ui.h"
 
 static void *input_thread(void *arg) {
@@ -812,7 +816,7 @@ static void save_fb_ppm(const char *path, const uint32_t *fb) {
     for (int y = 0; y < VIEW_H; y++) {
         const uint32_t *src = fb + (size_t)y * FB_W + x0;
         for (int x = 0; x < vw; x++) {
-            uint32_t p = src[x];
+            uint32_t p = g_nv ? nv_rgb((const uint8_t *)fb, x0 + x, y) : src[x];
             line[x * 3 + 0] = (uint8_t)((p >> 16) & 0xFF);
             line[x * 3 + 1] = (uint8_t)((p >> 8) & 0xFF);
             line[x * 3 + 2] = (uint8_t)(p & 0xFF);
@@ -921,7 +925,7 @@ static void fill_fb_desc_nv12(uint8_t *d, void *mem) {
 // the ION block only holds a 1.75 MB NV12 frame.
 static void buf_blank(void *base) {
     if (!base) return;
-    if (g_yuv_out) {
+    if (g_yuv_out || g_nv) {
         memset(base, 16, (size_t)FB_W * FB_H);
         memset((uint8_t *)base + (size_t)FB_W * FB_H, 128, (size_t)FB_W * FB_H / 2);
     } else {
@@ -932,13 +936,13 @@ static void buf_blank(void *base) {
 }
 
 static void fb_blank(disp_ctx_t *dc) {
-    if (g_yuv_out && dc->yuv) buf_blank(dc->yuv);
+    if ((g_yuv_out || g_nv) && dc->yuv) buf_blank(dc->yuv);
     else if (dc->fb) buf_blank(dc->fb);
 }
 
 // Clear only the 1080-wide video window (signal loss / channel change).
 static void fb_clear_window(disp_ctx_t *dc) {
-    if (g_yuv_out && dc->yuv) {
+    if ((g_yuv_out || g_nv) && dc->yuv) {
         for (int y = 0; y < FB_H; y++) {
             memset(dc->yuv + (size_t)y * FB_W + VIEW_X0, 16, VIEW_W);
             if ((y & 1) == 0)
@@ -1875,6 +1879,8 @@ int main(int argc, char **argv) {
             g_steady = 0;
             g_fast = 1;
             // Double-buffering is opt-in: it caused a ~5 Hz pulse on this panel.
+        } else if (strcmp(a, "-rgba") == 0) {
+            g_nv = 0;                         // after -ui: RGBA scan-out, slower
         } else if (strcmp(a, "-nosync") == 0) {
             g_no_sync = 1;
         } else if (strcmp(a, "-ionuncached") == 0) {
@@ -1914,7 +1920,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(a, "-ntsc") == 0) {
             g_ntsc = 1;
         } else if (strcmp(a, "-ui") == 0) {
-            g_ui = g_auto_std = 1;
+            g_ui = g_auto_std = g_nv = 1;
             g_steady = g_prog288 = g_no_sync = g_fast = 1;       // same set as -steady
             g_bob = g_native = g_small_win = g_yuv_out = 0;
             g_freq_off = BASE_OFF;
@@ -2109,12 +2115,12 @@ int main(int argc, char **argv) {
         fprintf(stderr, "hal_acq_plane failed\n");
         return 3;
     }
-    if (!(g_yuv_out && g_fast) &&
+    if (!((g_yuv_out || g_nv) && g_fast) &&
         hal_reg_cb(disp_handle, dc.plane_id, disp_pop_cb, NULL) != 0) {
         fprintf(stderr, "hal_reg_cb failed\n");
         return 3;
     }
-    const int yuv_mode = g_yuv_out && g_fast;
+    const int yuv_mode = (g_yuv_out || g_nv) && g_fast;
     uint8_t blend_cfg[24];
     memset(blend_cfg, 0, sizeof(blend_cfg));
     if (yuv_mode) {

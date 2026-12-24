@@ -6,6 +6,7 @@ El mérito de encontrar el anillo I/Q y el comando de radio es de ese proyecto; 
 técnica (`docs/FINDINGS.md`, `LIMITATIONS.md`) sigue siendo la referencia de fondo.
 
 Añadido aquí:
+- salida NV12 (`nv12.h`) y elección de antena por bloque;
 - interfaz con menú (`ui.h`), cambio HD/analógico con el botón (`dual.sh`);
 - 47 canales (R, A, B, E, F, L), búsqueda de canal, sintonía, antena y norma PAL/NTSC automáticas;
 - respuesta "Rápida": cada línea va a la pantalla al decodificarse;

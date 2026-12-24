@@ -352,6 +352,8 @@ typedef struct {
     uint32_t mark, first, last0;
     int complete;
     int inv_done;
+    int score;
+    int pick;                  // antenna chosen for this slot when g_div
 } slot_t;
 
 typedef struct {
@@ -396,6 +398,29 @@ static inline int trk_find(const trk_t *t, int64_t a) {
     for (int r = 0; r < 3; r++)
         if (t->sl[r].complete && t->sl[r].a == a) return r;
     return -1;
+}
+
+// The radio's gain control hunts in ~15 ms steps, from a few LSB up to a clipped ADC, and the
+// two antennas do not clip together. Score a finished slot on both and use the better one.
+// Both chains share clock and oscillator, so switching between slots is seamless.
+static int slot_score(int c, uint32_t slot_off, uint32_t bytes) {
+    const int16_t *p = (const int16_t *)(g_kmod_map + (c ? KMOD_RING_B : KMOD_RING_A) + slot_off);
+    int n = (int)(bytes / 4), sum = 0, clip = 0;
+    for (int k = 101; k < n; k += n / 40) {
+        int i = abs(p[2 * k]), q = abs(p[2 * k + 1]);
+        sum += i + q;
+        clip += i >= 4090 || q >= 4090;
+    }
+    int lvl = sum / 40;                            // ~1.27 x amplitude
+    // Measured on real lines: a clipped slot is about as noisy as an amplitude of 30.
+    return clip >= 3 ? 40 : lvl > 600 ? 600 : lvl;
+}
+#define SLOT_GOOD 120                              // no need to look at the other antenna
+#define SLOT_POOR 34                               // grainy: only for rows that are getting old
+#define SLOT_DEAD 22                               // nothing but noise at this level
+
+static inline const uint8_t *kmod_base(const trk_t *t, int q) {
+    return g_div ? g_kmod_map + (t->sl[q].pick ? KMOD_RING_B : KMOD_RING_A) : g_kmod_ring;
 }
 
 static void trk_poll(trk_t *t) {
@@ -479,6 +504,18 @@ static void trk_poll(trk_t *t) {
                     s->inv_done = ioctl(g_kmod_fd, KMOD_IOC_INV(t->sub_bytes),
                                         g_kmod_off + (uint32_t)r * t->sub_bytes) == 0;
                     g_kmod_inv_cnt += s->inv_done;
+                    if (g_div && s->inv_done) {
+                        uint32_t so = (uint32_t)r * t->sub_bytes;
+                        s->pick = 0;
+                        s->score = slot_score(0, so, t->sub_bytes);
+                        if (s->score < SLOT_GOOD &&
+                            ioctl(g_kmod_fd, KMOD_IOC_INV(t->sub_bytes), KMOD_RING_B + so) == 0) {
+                            int b = slot_score(1, so, t->sub_bytes);
+                            if (b > s->score + s->score / 8) { s->pick = 1; s->score = b; }
+                        }
+                        g_div_n[s->pick]++;
+                        g_div_sat += s->score == 40;
+                    }
                 }
             } else if (now > s->t + 1500) {
                 s->a = -1;
@@ -539,12 +576,12 @@ static inline int window_has_marker(uint32_t off, uint32_t bytes) {
 
 static const int16_t *trk_copy(const trk_t *t, int64_t s, int n, uint8_t *dst, int *r0, int *r1) {
     int64_t a0 = s / DECIM_SAMPLES, a1 = (s + n - 1) / DECIM_SAMPLES;
-    const uint8_t *base;
+    const uint8_t *base, *base1;
     int q0, q1, use_sh = 0;
     if (g_sh.on) {
         int i0 = (int)(a0 & (SH_SLOTS - 1)), i1 = (int)(a1 & (SH_SLOTS - 1));
         if (g_sh.ready[i0] == a0 && g_sh.ready[i1] == a1) {
-            base = g_sh.base;
+            base = base1 = g_sh.base;
             q0 = i0;
             q1 = i1;
             *r0 = *r1 = -1;
@@ -561,10 +598,11 @@ static const int16_t *trk_copy(const trk_t *t, int64_t s, int n, uint8_t *dst, i
         *r1 = q1;
         if (q0 < 0 || q1 < 0) return NULL;
         if (g_kmod_ring && t->sl[q0].inv_done && t->sl[q1].inv_done) {
-            base = g_kmod_ring;
+            base = kmod_base(t, q0);
+            base1 = kmod_base(t, q1);
             use_sh = 2;
         } else {
-            base = t->ring;
+            base = base1 = t->ring;
         }
     }
     uint32_t off = (uint32_t)(s - a0 * DECIM_SAMPLES) * (uint32_t)t->bps;
@@ -585,7 +623,7 @@ static const int16_t *trk_copy(const trk_t *t, int64_t s, int n, uint8_t *dst, i
             memcpy(dst, base + al, part1);
             fix_slot_markers(dst, slot_al, part1);
             uint32_t rest = lead + nb - part1;
-            memcpy(dst + part1, base + (uint32_t)q1 * t->sub_bytes, (rest + 63u) & ~63u);
+            memcpy(dst + part1, base1 + (uint32_t)q1 * t->sub_bytes, (rest + 63u) & ~63u);
             fix_slot_markers(dst + part1, 0, rest);
         }
         return (const int16_t *)(dst + lead);
@@ -643,7 +681,7 @@ static const int16_t *trk_direct(const trk_t *t, int64_t s, int n, int *r0, int 
         *r0 = q0;
         *r1 = q0;
         g_kmod_direct++;
-        return (const int16_t *)(g_kmod_ring + (size_t)q0 * (size_t)t->sub_bytes + off);
+        return (const int16_t *)(kmod_base(t, q0) + (size_t)q0 * (size_t)t->sub_bytes + off);
     }
     if (g_sim_ring && g_sim_direct_enable) {
         int i0 = (int)(a0 % 3);
@@ -1041,6 +1079,15 @@ static void steady_render_frame(disp_ctx_t *dc, trk_t *tk, int32_t fid) {
             blend_rows_q4(vrow, row_ptr[r0], row_ptr[r1], q);
             vsrc = vrow;
         }
+        if (g_nv) {
+            uint8_t *uv = y & 1 ? NULL : g_uvrow;
+            nv_expand(g_yrow, uv, vsrc);
+            if (y >= g_ov_y && y < g_ov_y + g_ov_h)
+                nv_conv(g_yrow + g_ov_x, uv ? uv + g_ov_x : NULL, g_ov[y - g_ov_y], g_ov_w);
+            nv_store(dc->yuv + (size_t)y * FB_W + VIEW_X0, g_yrow, VIEW_W);
+            if (uv) nv_store(nv_uvrow(dc->yuv, y) + VIEW_X0, uv, VIEW_W);
+            continue;
+        }
         expand_rgba_bilinear(g_rowexp, vsrc);
         if (g_ui && y >= g_ov_y && y < g_ov_y + g_ov_h)
             memcpy(g_rowexp + g_ov_x, g_ov[y - g_ov_y], (size_t)g_ov_w * 4);
@@ -1062,6 +1109,14 @@ static int16_t g_rmean[IMG_H];
 static uint8_t g_rstreak[IMG_H];
 static long g_fl_blits = 0, g_fl_fills = 0, g_fl_drops = 0;
 
+static long g_noisy = 0;
+static inline int sync_noise(const int16_t *f) {
+    uint32x4_t s = vdupq_n_u32(0);
+    for (int k = 15; k < 55; k += 8)
+        s = vpadalq_u16(s, vreinterpretq_u16_s16(vabsq_s16(vsubq_s16(vld1q_s16(f + k + 1), vld1q_s16(f + k)))));
+    return (int)((vgetq_lane_u32(s, 0) + vgetq_lane_u32(s, 1) + vgetq_lane_u32(s, 2) + vgetq_lane_u32(s, 3)) / 40);
+}
+
 static inline int row_mean_motion(const uint32_t *n, const uint32_t *o, int *mot) {
     int m = 0, d = 0;
     for (int x = 12; x < IMG_W - 12; x += 16) {
@@ -1073,9 +1128,35 @@ static inline int row_mean_motion(const uint32_t *n, const uint32_t *o, int *mot
     return m / 33;
 }
 
+static void fluid_blit_nv(disp_ctx_t *dc, int r, const uint32_t *src) {
+    static uint32_t mix[IMG_W] __attribute__((aligned(16)));
+    int y0 = g_fy0[r], n = g_fyn[r], soft = r > 0 && n > 1;
+    if (soft) {
+        avg_rows(mix, g_clean[r - 1], src);
+        nv_expand(g_yblend, NULL, mix);
+    }
+    nv_expand(g_yrow, g_uvrow, src);
+    for (int y = y0; y < y0 + n; y++) {
+        const uint8_t *p = soft && y == y0 ? g_yblend : g_yrow;
+        uint8_t *d = dc->yuv + (size_t)y * FB_W + VIEW_X0;
+        uint8_t *uv = y & 1 ? NULL : nv_uvrow(dc->yuv, y) + VIEW_X0;
+        if (y >= g_ov_y && y < g_ov_y + g_ov_h) {   // leave the menu alone
+            int x2 = g_ov_x + g_ov_w;
+            nv_store(d, p, g_ov_x);
+            nv_store(d + x2, p + x2, VIEW_W - x2);
+            if (uv) { nv_store(uv, g_uvrow, g_ov_x); nv_store(uv + x2, g_uvrow + x2, VIEW_W - x2); }
+        } else {
+            nv_store(d, p, VIEW_W);
+            if (uv) nv_store(uv, g_uvrow, VIEW_W);
+        }
+    }
+    g_fl_blits++;
+}
+
 static void fluid_blit(disp_ctx_t *dc, int r, const uint32_t *src) {
     static uint32_t mix[IMG_W] __attribute__((aligned(16)));
     static uint32_t edge[VIEW_W] __attribute__((aligned(64)));
+    if (g_nv) { fluid_blit_nv(dc, r, src); return; }
     int y0 = g_fy0[r], n = g_fyn[r];
     if (r > 0 && n > 1) {                     // soften the step towards the row above
         avg_rows(mix, g_clean[r - 1], src);
@@ -1199,14 +1280,14 @@ static void fast_push(disp_ctx_t *dc) {
             pthread_cond_signal(&dc->cv_work);
             void *tm = dc->mem_handle; dc->mem_handle = dc->mem_handle_b; dc->mem_handle_b = tm;
             uint32_t *tf = dc->fb; dc->fb = dc->fb_b; dc->fb_b = tf;
-            if (g_yuv_out) {
+            if (g_yuv_out || g_nv) {
                 uint8_t *ty = dc->yuv; dc->yuv = dc->yuv_b; dc->yuv_b = ty;
             }
             uint8_t td[120];
             memcpy(td, dc->fb_desc, 120);
             memcpy(dc->fb_desc, dc->fb_desc_b, 120);
             memcpy(dc->fb_desc_b, td, 120);
-            g_yplane = g_yuv_out ? dc->yuv : NULL;
+            g_yplane = (g_yuv_out || g_nv) ? dc->yuv : NULL;
         } else {
             g_push_skipped++;
         }
@@ -1511,13 +1592,13 @@ static void view_reset(disp_ctx_t *dc) {
     for (int r = 0; r < IMG_H; r++)
         for (int x = 0; x < IMG_W; x++) g_clean[r][x] = 0xFF000000u;
     fb_blank(dc);
-    g_yplane = g_yuv_out ? dc->yuv : NULL;
+    g_yplane = (g_yuv_out || g_nv) ? dc->yuv : NULL;
     hud_static(dc->fb);
     if (dc->fb_b) {
         buf_blank(dc->fb_b);
-        if (g_yuv_out) g_yplane = dc->yuv_b;
+        if (g_yuv_out || g_nv) g_yplane = dc->yuv_b;
         hud_static(dc->fb_b);
-        if (g_yuv_out) g_yplane = dc->yuv;
+        if (g_yuv_out || g_nv) g_yplane = dc->yuv;
     }
     g_t_hud_us = 0;
 }
@@ -1729,7 +1810,16 @@ static void run_fast(disp_ctx_t *dc, const uint8_t *ring, const volatile uint32_
                 if (g_ui_signal && g_ui_quality / 5 != ui_q_shown) { ui_q_shown = g_ui_quality / 5; g_ui_side_dirty = 1; }
                 // Two receive chains stream in lockstep. When the picture is poor, try the
                 // other antenna for a moment and stay on whichever decodes more lines.
-                if (!g_sim_file && !scan_on) {
+                int div = g_kmod_map != NULL && !g_ui_ant && !g_sim_file;
+                if (div != g_div) {
+                    if (div && g_ui_ant_now) SET_ANT(0);
+                    g_div = div;
+                    trk_reset(&tk);
+                    UNLOCK(S_RING);
+                    ant_trial = 0;
+                    g_ui_side_dirty = 1;
+                }
+                if (!g_sim_file && !scan_on && !g_div) {
                     if (g_ui_ant) {
                         ant_trial = 0;
                         if (g_ui_ant - 1 != g_ui_ant_now) SET_ANT(g_ui_ant - 1);
@@ -2112,7 +2202,10 @@ static void run_fast(disp_ctx_t *dc, const uint8_t *ring, const volatile uint32_
                             // Cached ring: a line costs half as much. A slot is readable for ~2 ms,
                             // so the time left says how far behind we are: with room to spare take
                             // every row, otherwise fall back to the most overdue ones.
-                            int need = left > 1200 ? 1 : left > 800 ? 2 : left > 400 ? 3 : 6;
+                            int need = left > 700 ? 1 : left > 450 ? 2 : left > 250 ? 3 : 6;
+                            int q = g_div ? trk_find(&tk, ws / DECIM_SAMPLES) : -1;
+                            if (q >= 0 && tk.sl[q].score < SLOT_DEAD) need = 1 << 30;
+                            else if (q >= 0 && tk.sl[q].score < SLOT_POOR && need < 3) need = 3;
                             if (age < need) act = A_SKIP;
                         } else if (age < 2 || (age < 4 && (row & 1) != (fid & 1)) || (left < 700 && age < 6)) act = A_SKIP;
                     } else if (g_prog288 && !g_small_win && !g_steady && g_budget == 0) {
@@ -2181,8 +2274,14 @@ static void run_fast(disp_ctx_t *dc, const uint8_t *ring, const volatile uint32_
                     if ((na & 3) == 3) { if (seg < seg_min) seg_min = seg; seg = 0; }
                 }
                 int is_clipped = (int64_t)asum * 10000 > (int64_t)clip_sum_thr * 12732 * na;
+                // Both antennas clipped: brightness survives, colour turns into stripes. Keep the
+                // row's previous colour and use the stronger luma filter.
+                if (g_div) {
+                    int q = trk_find(&tk, ws / DECIM_SAMPLES);
+                    if (q >= 0 && tk.sl[q].score == 40) is_clipped = 1;
+                }
                 int line_rms = (na > 0) ? (int)((int64_t)(asum / na) * 10000 / 12732) : 0;
-                int squelch_thr = (g_squelch >= 0) ? g_squelch : ((g_steady && !g_sim_file) ? (g_ui ? 150 : 450) : 5);
+                int squelch_thr = (g_squelch >= 0) ? g_squelch : ((g_steady && !g_sim_file) ? (g_ui ? 6 : 450) : 5);
                 if (line_rms < squelch_thr) {
                     int age = (r0 >= 0) ? (int)(tk.a_cmax - tk.sl[r0].a) : 3;
                     st.noise_age[age < 0 ? 0 : (age > 2 ? 3 : age)]++;
@@ -2191,7 +2290,7 @@ static void run_fast(disp_ctx_t *dc, const uint8_t *ring, const volatile uint32_
                 }
                 // FM has a constant envelope. If a stretch of the line is far below the line's
                 // own mean, the radio paused inside it and that stretch is only noise.
-                if (g_ui && seg_min != INT32_MAX && (int64_t)seg_min * na * 5 < (int64_t)asum * 4 * 2) {
+                if (g_ui && seg_min != INT32_MAX && seg_min < 60 * 4 && (int64_t)seg_min * na * 5 < (int64_t)asum * 4 * 2) {
                     g_partial++;
                     goto next_line;
                 }
@@ -2234,6 +2333,14 @@ static void run_fast(disp_ctx_t *dc, const uint8_t *ring, const volatile uint32_
                     }
                 }
                 int eoff = 0;
+                // Judge a line by how noisy its sync tip really is, not by its level: the gain
+                // steps make good lines arrive at a few LSB. Pure noise reads ~11000 here.
+                int snoise = okl ? sync_noise(lfm + FW_PRE + m.edge) : 0;
+                if (g_ui && okl && snoise > 4500) {
+                    g_noisy++;
+                    if (++bad_run > 600) { st.dg_reacq++; state = S_ACQ; vlocked = 0; g_vsync_locked = 0; break; }
+                    goto next_line;
+                }
                 // A DMA hole or a noisy patch can shift the line phase by tens of
                 // samples. Locate the sync pulse coarsely on the whole copied line and
                 // retry the measurement there. Doing this only after a normal failure
@@ -2287,7 +2394,8 @@ static void run_fast(disp_ctx_t *dc, const uint8_t *ring, const volatile uint32_
                 }
                 // Line 313 starts with a 2.35 us equalizing pulse that fi_measure sometimes accepts as a normal sync.
                 if (act != A_VCHK && okl) {
-                    int steady_bad_line = 0;
+                    // Passable but grainy: only worth drawing where the row is getting old.
+                    int steady_bad_line = g_ui && act == A_RENDER && snoise > 2700 && fid - g_row_fid[row] < 3;
                     if (g_steady && act == A_RENDER && vlocked && st.rendered > 100) {
                         int sh_lim = synch_s / 2;
                         if (sh_lim < 2200) sh_lim = 2200;
@@ -2625,6 +2733,7 @@ static void run_fast(disp_ctx_t *dc, const uint8_t *ring, const volatile uint32_
     }
 
     if (g_ui) printf("UI fluid=%d rows=%ld fills=%ld flashes dropped=%ld\n", g_ui_fluid, g_fl_blits, g_fl_fills, g_fl_drops);
+    if (g_ui) printf("UI diversity=%d slots ant1=%ld ant2=%ld both clipped=%ld noisy lines=%ld\n", g_div, g_div_n[0], g_div_n[1], g_div_sat, g_noisy);
     if (g_ui) { ui_save(); printf("UI partial lines dropped=%ld false syncs=%ld frame moves=%ld v-exact=%ld v-fixes=%ld antenna=%d afc=%+d\n", g_partial, false_sync, vmoves, vexact, vfix, g_ui_ant_now + 1, g_afc); }
     int64_t run_us = now_us64() - t_start;
     if (dump_ppm) {
